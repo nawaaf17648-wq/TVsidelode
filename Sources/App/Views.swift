@@ -24,11 +24,10 @@ struct RootView: View {
                         }
                     }
                 }
-            }
-            .overlay {
                 if store.tvs.isEmpty {
                     Text("اضغط + لإضافة تلفازك").foregroundStyle(.secondary)
                 }
+                AccountSection()
             }
             .navigationTitle("أجهزتي")
             .toolbar {
@@ -127,6 +126,8 @@ struct InstallView: View {
     let tv: SavedTV
     @EnvironmentObject var store: TVStore
     @EnvironmentObject var job: InstallJob
+    @EnvironmentObject var account: AccountStore
+    @State private var verifying = false
     @State private var picking = false
 
     var body: some View {
@@ -141,10 +142,19 @@ struct InstallView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Section {
-                Button("تثبيت على \(tv.name)") {
-                    job.start(tv: tv, credentials: store.credentials(for: tv))
+                Button(verifying ? "جارٍ التحقق…" : "تثبيت على \(tv.name)") {
+                    verifying = true
+                    Task {
+                        // the subscription is checked again with the server before every install
+                        if await account.refresh() {
+                            job.start(tv: tv, credentials: store.credentials(for: tv))
+                        }
+                        verifying = false
+                    }
                 }
-                .disabled(job.file == nil || job.isRunning)
+                .buttonStyle(BigButtonStyle())
+                .listRowInsets(EdgeInsets())
+                .disabled(job.file == nil || job.isRunning || verifying)
             }
             if job.targetID == tv.id || job.targetID == nil {
                 status

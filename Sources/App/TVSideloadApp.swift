@@ -4,10 +4,14 @@ import SwiftUI
 struct TVSideloadApp: App {
     @StateObject private var store = TVStore()
     @StateObject private var job = InstallJob()
+    @StateObject private var account = AccountStore()
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            GateView()
+                .environmentObject(account)
+                .tint(Theme.purple)
+                .preferredColorScheme(.dark)
                 .environmentObject(store)
                 .environmentObject(job)
                 // a file shared to the app from Files ("Share" then "TV Sideload")
