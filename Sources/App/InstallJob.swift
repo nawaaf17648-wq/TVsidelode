@@ -1,0 +1,83 @@
+import SwiftUI
+import UIKit
+
+final class CancelFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value }
+    func set() { lock.lock(); value = true; lock.unlock() }
+}
+
+@MainActor
+final class InstallJob: ObservableObject {
+    enum State: Equatable {
+        case idle
+        case running(InstallPhase)
+        case success
+        case failure(String)
+    }
+
+    @Published private(set) var state: State = .idle
+    @Published private(set) var file: URL?
+    /// The TV that the current state belongs to
+    @Published private(set) var targetID: UUID?
+    private var cancelFlag = CancelFlag()
+
+    var isRunning: Bool { if case .running = state { return true }; return false }
+
+    /// Copies the picked file into the app, so access stays valid after the picker closes.
+    func pick(_ result: Result<URL, Error>) {
+        guard !isRunning else { return }
+        do {
+            let source = try result.get()
+            let scoped = source.startAccessingSecurityScopedResource()
+            defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("picked")
+            try? FileManager.default.removeItem(at: folder)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let copy = folder.appendingPathComponent(source.lastPathComponent)
+            try FileManager.default.copyItem(at: source, to: copy)
+            try TVInstaller.validate(ipk: copy)
+            file = copy
+            state = .idle
+        } catch {
+            file = nil
+            targetID = nil
+            state = .failure(error.localizedDescription)
+        }
+    }
+
+    func start(tv: SavedTV, credentials: TVCredentials?) {
+        guard !isRunning, let file else { return }
+        targetID = tv.id
+        guard let credentials else {
+            state = .failure("بيانات الإقران مفقودة. احذف التلفاز وأضفه من جديد.")
+            return
+        }
+        let flag = CancelFlag()
+        cancelFlag = flag
+        state = .running(.connecting)
+        UIApplication.shared.isIdleTimerDisabled = true
+        let background = UIApplication.shared.beginBackgroundTask { flag.set() }
+        let host = tv.host
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result {
+                try TVInstaller(host: host).install(
+                    ipk: file, credentials: credentials,
+                    phase: { phase in DispatchQueue.main.async { self.state = .running(phase) } },
+                    isCancelled: { flag.isSet })
+            }
+            DispatchQueue.main.async {
+                switch result {
+                case .success: self.state = .success
+                case .failure(let error): self.state = .failure(error.localizedDescription)
+                }
+                UIApplication.shared.isIdleTimerDisabled = false
+                UIApplication.shared.endBackgroundTask(background)
+            }
+        }
+    }
+
+    func cancel() { cancelFlag.set() }
+}
