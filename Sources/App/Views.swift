@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct RootView: View {
     @EnvironmentObject var store: TVStore
@@ -150,7 +149,13 @@ struct InstallView: View {
             }
         }
         .navigationTitle(tv.name)
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.data]) { job.pick($0) }
+        .sheet(isPresented: $picking) {
+            DocumentPicker { url in
+                picking = false
+                job.pick(.success(url))
+            }
+            .ignoresSafeArea()
+        }
     }
 
     @ViewBuilder private var status: some View {
