@@ -137,6 +137,8 @@ struct InstallView: View {
                 }
                 Button("اختيار ملف IPK") { picking = true }
                     .disabled(job.isRunning)
+                Text("أو من تطبيق الملفات: اضغط مطولاً على الملف ← مشاركة ← TV Sideload")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
             Section {
                 Button("تثبيت على \(tv.name)") {
@@ -146,6 +148,9 @@ struct InstallView: View {
             }
             if job.targetID == tv.id || job.targetID == nil {
                 status
+            }
+            Section {} footer: {
+                Text("الإصدار \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")")
             }
         }
         .navigationTitle(tv.name)
