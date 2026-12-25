@@ -22,7 +22,7 @@ struct GateView: View {
                         .buttonStyle(BigButtonStyle())
                 }
             case .signedIn(let user):
-                if user.allowed { RootView() } else { LockedView(user: user) }
+                if user.allowed { MainTabView() } else { LockedView(user: user) }
             }
         }
         .task { await account.refresh() }

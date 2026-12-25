@@ -31,7 +31,7 @@ enum Pairing {
 
 enum LANScanner {
     /// Addresses on the Wi-Fi /24 subnet with the developer-mode SSH port open.
-    static func scan() async -> [String] {
+    static func scan(port: UInt16 = 9922) async -> [String] {
         guard let own = wifiAddress(), let dot = own.lastIndex(of: ".") else { return [] }
         let prefix = own[...dot]
         return await withCheckedContinuation { continuation in
@@ -42,7 +42,7 @@ enum LANScanner {
             for last in 1...254 {
                 let host = "\(prefix)\(last)"
                 queue.addOperation {
-                    if isOpen(host: host, port: 9922) {
+                    if isOpen(host: host, port: port) {
                         lock.lock(); found.append(host); lock.unlock()
                     }
                 }
@@ -74,7 +74,7 @@ enum LANScanner {
         return error == 0
     }
 
-    private static func wifiAddress() -> String? {
+    static func wifiAddress() -> String? {
         var list: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&list) == 0 else { return nil }
         defer { freeifaddrs(list) }

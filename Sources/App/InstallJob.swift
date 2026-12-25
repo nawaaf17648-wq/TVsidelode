@@ -37,7 +37,10 @@ final class InstallJob: ObservableObject {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let copy = folder.appendingPathComponent(source.lastPathComponent)
             try FileManager.default.copyItem(at: source, to: copy)
-            try TVInstaller.validate(ipk: copy)
+            switch copy.pathExtension.lowercased() {
+            case "wgt": _ = try SamsungInstaller.packageID(of: Data(contentsOf: copy))
+            default: try TVInstaller.validate(ipk: copy)
+            }
             file = copy
             state = .idle
         } catch {
@@ -49,24 +52,32 @@ final class InstallJob: ObservableObject {
 
     func start(tv: SavedTV, credentials: TVCredentials?) {
         guard !isRunning, let file else { return }
-        targetID = tv.id
         guard let credentials else {
+            targetID = tv.id
             state = .failure("بيانات الإقران مفقودة. احذف التلفاز وأضفه من جديد.")
             return
         }
+        let host = tv.host
+        run(targetID: tv.id) { phase, isCancelled in
+            try TVInstaller(host: host).install(ipk: file, credentials: credentials,
+                                                phase: phase, isCancelled: isCancelled)
+        }
+    }
+
+    /// Runs an install on a background thread and publishes its progress.
+    func run(targetID id: UUID, work: @escaping ((InstallPhase) -> Void, () -> Bool) throws -> Void) {
+        guard !isRunning else { return }
+        targetID = id
         let flag = CancelFlag()
         cancelFlag = flag
         state = .running(.connecting)
         UIApplication.shared.isIdleTimerDisabled = true
         let background = UIApplication.shared.beginBackgroundTask { flag.set() }
-        let host = tv.host
 
         DispatchQueue.global(qos: .userInitiated).async {
             let result = Result {
-                try TVInstaller(host: host).install(
-                    ipk: file, credentials: credentials,
-                    phase: { phase in DispatchQueue.main.async { self.state = .running(phase) } },
-                    isCancelled: { flag.isSet })
+                try work({ phase in DispatchQueue.main.async { self.state = .running(phase) } },
+                         { flag.isSet })
             }
             DispatchQueue.main.async {
                 switch result {

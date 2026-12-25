@@ -8,6 +8,7 @@ struct RootView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: $selection) {
+                Section("تلفزيونات LG") {
                 ForEach(store.tvs) { tv in
                     NavigationLink(value: tv) {
                         Label {
@@ -27,9 +28,9 @@ struct RootView: View {
                 if store.tvs.isEmpty {
                     Text("اضغط + لإضافة تلفازك").foregroundStyle(.secondary)
                 }
-                AccountSection()
+                }
             }
-            .navigationTitle("أجهزتي")
+            .navigationTitle("LG")
             .toolbar {
                 Button { adding = true } label: { Image(systemName: "plus") }
             }
@@ -133,7 +134,7 @@ struct InstallView: View {
     var body: some View {
         Form {
             Section("الملف") {
-                if let file = job.file {
+                if let file = job.file, file.pathExtension.lowercased() == "ipk" {
                     Label(file.lastPathComponent, systemImage: "shippingbox")
                 }
                 Button("اختيار ملف IPK") { picking = true }
@@ -154,13 +155,10 @@ struct InstallView: View {
                 }
                 .buttonStyle(BigButtonStyle())
                 .listRowInsets(EdgeInsets())
-                .disabled(job.file == nil || job.isRunning || verifying)
+                .disabled(job.file?.pathExtension.lowercased() != "ipk" || job.isRunning || verifying)
             }
             if job.targetID == tv.id || job.targetID == nil {
-                status
-            }
-            Section {} footer: {
-                Text("الإصدار \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")")
+                InstallStatusView()
             }
         }
         .navigationTitle(tv.name)
@@ -172,8 +170,12 @@ struct InstallView: View {
             .ignoresSafeArea()
         }
     }
+}
 
-    @ViewBuilder private var status: some View {
+struct InstallStatusView: View {
+    @EnvironmentObject var job: InstallJob
+
+    @ViewBuilder var body: some View {
         switch job.state {
         case .idle:
             EmptyView()

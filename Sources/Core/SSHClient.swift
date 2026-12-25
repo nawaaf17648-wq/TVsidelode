@@ -155,7 +155,7 @@ final class SSHClient {
         }
     }
 
-    private static func openSocket(host: String, port: Int, timeoutSeconds: Int) throws -> Int32 {
+    static func openSocket(host: String, port: Int, timeoutSeconds: Int) throws -> Int32 {
         var address = sockaddr_in()
         address.sin_family = sa_family_t(AF_INET)
         address.sin_port = UInt16(port).bigEndian

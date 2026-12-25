@@ -19,7 +19,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: local.tvsideload.app
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
-        MARKETING_VERSION: "1.2"
+        MARKETING_VERSION: "2.0"
         CURRENT_PROJECT_VERSION: "1"
     info:
       path: Info.plist
@@ -33,7 +33,7 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        NSLocalNetworkUsageDescription: للاتصال بتلفاز LG على شبكتك وتثبيت التطبيقات.
+        NSLocalNetworkUsageDescription: للاتصال بتلفاز LG أو Samsung على شبكتك وتثبيت التطبيقات.
         LSSupportsOpeningDocumentsInPlace: false
         UTImportedTypeDeclarations:
           - UTTypeIdentifier: local.tvsideload.ipk
@@ -41,10 +41,15 @@ targets:
             UTTypeConformsTo: [public.data]
             UTTypeTagSpecification:
               public.filename-extension: [ipk]
+          - UTTypeIdentifier: local.tvsideload.wgt
+            UTTypeDescription: Tizen WGT
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [wgt]
         CFBundleDocumentTypes:
           - CFBundleTypeName: webOS IPK
             CFBundleTypeRole: Viewer
             LSHandlerRank: Alternate
-            LSItemContentTypes: [local.tvsideload.ipk, public.data]
+            LSItemContentTypes: [local.tvsideload.ipk, local.tvsideload.wgt, public.data]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
