@@ -90,11 +90,11 @@ struct SamsungInstaller {
     static func check(_ output: String) throws {
         let lower = output.lowercased()
         if lower.contains("install completed") { return }
+        // keep the TV's own words: they tell the certificate problems apart
+        let reply = output.split(whereSeparator: \.isNewline).suffix(6).joined(separator: "\n")
         if lower.contains("certificate") || lower.contains("signature") {
-            throw SamsungError("التلفاز رفض الشهادة. أعد تجهيز الشهادة، وإن كان التطبيق مثبتاً من قبل بشهادة أخرى فاحذفه من التلفاز.")
+            throw SamsungError("التلفاز رفض الشهادة. إن كان التطبيق مثبتاً من قبل فاحذفه من التلفاز وأعد المحاولة.\nرد التلفاز:\n\(reply)")
         }
-        let line = output.split(whereSeparator: \.isNewline).last { $0.lowercased().contains("fail") }
-            ?? output.split(whereSeparator: \.isNewline).last ?? "لا يوجد رد"
-        throw SamsungError("فشل التثبيت: \(line)")
+        throw SamsungError("فشل التثبيت. رد التلفاز:\n\(reply.isEmpty ? "لا يوجد رد" : reply)")
     }
 }
