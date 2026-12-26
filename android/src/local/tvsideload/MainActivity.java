@@ -38,6 +38,9 @@ public class MainActivity extends Activity {
     private ServerSocket callback;
     private boolean visible, waiting, justInstalled;
     private int requests;
+    private JSONObject release;
+
+    private static final String VERSION = "1.2";
 
     private static final String APP = "LG & samsung installer";
     private static final String TELEGRAM = "Telegram : @n_ALruqi1";
@@ -164,6 +167,7 @@ public class MainActivity extends Activity {
     private void home() {
         openTv = null;
         newPage(null, null);
+        updateBanner();
         tabs();
         if (tab == 2) accountTab();
         else tvList(tab == 1);
@@ -184,14 +188,21 @@ public class MainActivity extends Activity {
         }
         new Work<JSONObject>() {
             int count;
+            JSONObject latest;
             JSONObject work() throws Exception {
+                try {
+                    latest = Account.call("app_version", Account.args()).getJSONObject("release");
+                } catch (Exception ignored) {
+                    // the update notice is optional
+                }
                 settle();
                 JSONObject result = Account.call("app_me", Account.args("p_token", token())).getJSONObject("user");
                 if (result.optBoolean("is_owner")) count = waitingUsers();
                 return result;
             }
             void done(JSONObject result) {
-                boolean changed = count != requests;
+                boolean changed = count != requests || (latest != null && !String.valueOf(latest).equals(String.valueOf(release)));
+                if (latest != null) release = latest;
                 if (count > requests) Toast.makeText(MainActivity.this, "فيه " + count + " حساب ينتظر التفعيل", Toast.LENGTH_LONG).show();
                 requests = count;
                 apply(result, first || (changed && back == null && openTv == null));
@@ -214,12 +225,68 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Whether version a is later than version b, comparing the dotted numbers. */
+    private static boolean newer(String a, String b) {
+        String[] x = a.split("\\."), y = b.split("\\.");
+        try {
+            for (int i = 0; i < Math.max(x.length, y.length); i++) {
+                int m = i < x.length ? Integer.parseInt(x[i]) : 0, n = i < y.length ? Integer.parseInt(y[i]) : 0;
+                if (m != n) return m > n;
+            }
+        } catch (NumberFormatException ignored) { }
+        return false;
+    }
+
+    private void updateBanner() {
+        if (release == null || !newer(release.optString("android"), VERSION)) return;
+        LinearLayout card = Ui.card(page);
+        Ui.center(card, "فيه تحديث جديد " + release.optString("android") + " 🎉", 17, Ui.CYAN);
+        Ui.big(card, "تحميل التحديث", new Runnable() {
+            public void run() { open(release.optString("android_url")); }
+        });
+    }
+
+    /** Opens the developer's Telegram with the details filled in. Addresses and passphrases are left out. */
+    private void report(String tv, String error) {
+        StringBuilder text = new StringBuilder("السلام عليكم، عندي مشكلة\nالمستخدم: ")
+                .append(user == null ? "" : user.optString("username"))
+                .append("\nالتطبيق: اندرويد ").append(VERSION);
+        if (tv != null) text.append("\nالتلفاز: ").append(tv);
+        if (error != null) {
+            String clean = error.replaceAll("[0-9]{1,3}(\\.[0-9]{1,3}){3}", "x.x.x.x");
+            text.append("\nالخطأ: ").append(clean.substring(Math.max(0, clean.length() - 900)));
+        }
+        ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
+                .setPrimaryClip(ClipData.newPlainText("report", text.toString()));
+        Toast.makeText(this, "انتسخت التفاصيل، إذا ما طلعت في المحادثة الصقها", Toast.LENGTH_LONG).show();
+        open("https://t.me/n_ALruqi1?text=" + Uri.encode(text.toString()));
+    }
+
     /** Takes the files for finished installs off the balance, also ones made while offline. */
     private synchronized void settle() throws Exception {
         String key = "owed:" + prefs.getString("userId", "");
         while (prefs.getInt(key, 0) > 0 && token() != null) {
-            Account.call("app_use_file", Account.args("p_token", token()));
+            useFile(Account.args("p_token", token()));
             prefs.edit().putInt(key, prefs.getInt(key, 0) - 1).commit();
+        }
+        String queue = "queue:" + prefs.getString("userId", "");
+        while (token() != null) {
+            JSONArray waiting = new JSONArray(prefs.getString(queue, "[]"));
+            if (waiting.length() == 0) break;
+            JSONObject item = waiting.getJSONObject(0);
+            useFile(Account.args("p_token", token(), "p_app", item.optString("app"), "p_brand", item.optString("brand")));
+            waiting.remove(0);
+            prefs.edit().putString(queue, waiting.toString()).commit();
+        }
+    }
+
+    private void useFile(JSONObject arguments) throws Fail {
+        try {
+            Account.call("app_use_file", arguments);
+        } catch (Fail e) {
+            // the database has not had update-features.sql yet
+            if (!e.getMessage().contains("(404)")) throw e;
+            Account.call("app_use_file", Account.args("p_token", token()));
         }
     }
 
@@ -401,12 +468,23 @@ public class MainActivity extends Activity {
         if (user.optBoolean("is_owner")) Ui.big(page, requests > 0 ? "لوحة المالك (" + requests + " ينتظر)" : "لوحة المالك", new Runnable() {
             public void run() { owner(); }
         });
+        if (user.optBoolean("is_owner")) {
+            Ui.big(page, "سجل التثبيت", new Runnable() {
+                public void run() { installLog(); }
+            });
+            Ui.big(page, "نشر تحديث", new Runnable() {
+                public void run() { publish(); }
+            });
+        }
+        Ui.big(page, "عندي مشكلة", new Runnable() {
+            public void run() { report(null, null); }
+        });
         Ui.link(page, "تسجيل الخروج", new Runnable() {
             public void run() { signOut(); }
         });
         Ui.text(page, "تطوير :", 14, Ui.GREY);
         telegram(page);
-        Ui.text(page, "الإصدار 1.1", 12, Ui.GREY);
+        Ui.text(page, "الإصدار " + VERSION, 12, Ui.GREY);
     }
 
     private void owner() {
@@ -433,6 +511,60 @@ public class MainActivity extends Activity {
             }
             void failed(Exception e) { loading.setText(message(e)); }
         }.run();
+    }
+
+    private void installLog() {
+        newPage("سجل التثبيت", new Runnable() {
+            public void run() { home(); }
+        });
+        final TextView loading = Ui.text(page, "جارٍ التحميل…", 15, Ui.GREY);
+        final LinearLayout list = Ui.add(page, Ui.column(this));
+        new Work<JSONArray>() {
+            JSONArray work() throws Exception {
+                return Account.call("app_admin_log", Account.args("p_token", token())).getJSONArray("log");
+            }
+            void done(JSONArray log) {
+                loading.setText(log.length() == 0 ? "ما فيه تثبيتات بعد" : "آخر " + log.length() + " عملية");
+                for (int i = 0; i < log.length(); i++) {
+                    JSONObject entry = log.optJSONObject(i);
+                    LinearLayout card = Ui.card(list);
+                    Ui.text(card, entry.optString("username"), 17, Color.WHITE);
+                    String app = entry.isNull("app") ? "تطبيق" : entry.optString("app");
+                    String brand = entry.isNull("brand") ? "" : " • " + entry.optString("brand");
+                    Ui.text(card, app + brand, 14, Ui.CYAN);
+                    String left = entry.isNull("files_left") ? "" : " • باقي له " + entry.optInt("files_left");
+                    Ui.text(card, DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                            .format(new Date(entry.optLong("at") * 1000)) + left, 12, Ui.GREY);
+                }
+            }
+            void failed(Exception e) { loading.setText(message(e)); }
+        }.run();
+    }
+
+    private void publish() {
+        new AlertDialog.Builder(this).setTitle("تحديث لأي نسخة؟")
+                .setItems(new String[]{"آيفون", "اندرويد"}, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int which) { publish(which == 0 ? "ios" : "android"); }
+                }).show();
+    }
+
+    private void publish(final String platform) {
+        LinearLayout fields = Ui.column(this);
+        final EditText version = Ui.field(fields, "رقم الإصدار، مثال 1.3", "", InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        final EditText link = Ui.field(fields, "رابط التحميل https://", "", InputType.TYPE_TEXT_VARIATION_URI);
+        new AlertDialog.Builder(this).setTitle("نشر تحديث").setView(fields)
+                .setPositiveButton("نشر", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        new Work<Object>() {
+                            Object work() throws Exception {
+                                return Account.call("app_set_release", Account.args("p_token", token(), "p_platform", platform,
+                                        "p_version", version.getText().toString().trim(),
+                                        "p_url", link.getText().toString().trim()));
+                            }
+                            void done(Object result) { alert("تم النشر ✅"); }
+                        }.run();
+                    }
+                }).setNegativeButton("إلغاء", null).show();
     }
 
     private void userMenu(final JSONObject u) {
@@ -754,6 +886,9 @@ public class MainActivity extends Activity {
         if (!ready) Ui.center(page, "أكمل خطوة الشهادة أولاً", 13, Ui.ORANGE);
         else if (file == null) Ui.center(page, "اختر الملف أولاً", 13, Ui.ORANGE);
         statusView = Ui.text(page, status, 16, statusColor);
+        if (!installing && statusColor == Ui.RED && status.length() > 0) Ui.big(page, "عندي مشكلة", new Runnable() {
+            public void run() { report((samsung ? "Samsung " : "LG ") + tv.optString("model"), status); }
+        });
         if (installing) Ui.link(page, "إلغاء", new Runnable() {
             public void run() { cancel = true; }
         });
@@ -801,10 +936,15 @@ public class MainActivity extends Activity {
                             file, progress);
                 }
                 installed = true;
-                remember(samsung, tv, Meta.read(file));
+                Meta meta = Meta.read(file);
+                remember(samsung, tv, meta);
                 file.delete();
-                String key = "owed:" + current.optString("id");
-                prefs.edit().putInt(key, prefs.getInt(key, 0) + 1).commit();
+                synchronized (MainActivity.this) {
+                    String key = "queue:" + current.optString("id");
+                    JSONArray queue = new JSONArray(prefs.getString(key, "[]"));
+                    queue.put(new JSONObject().put("app", meta.name).put("brand", samsung ? "Samsung" : "LG"));
+                    prefs.edit().putString(key, queue.toString()).commit();
+                }
                 try {
                     settle();
                     current = Account.call("app_me", Account.args("p_token", token())).getJSONObject("user");

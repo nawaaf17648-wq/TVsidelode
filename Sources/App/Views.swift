@@ -183,6 +183,7 @@ struct InstallView: View {
 
 struct InstallStatusView: View {
     @EnvironmentObject var job: InstallJob
+    @EnvironmentObject var samsung: SamsungStore
 
     @ViewBuilder var body: some View {
         switch job.state {
@@ -209,6 +210,8 @@ struct InstallStatusView: View {
         case .failure(let message):
             Label(message, systemImage: "xmark.octagon.fill")
                 .foregroundStyle(.red)
+            SupportButton(tv: samsung.tvs.first { $0.id == job.targetID }.map { "Samsung \($0.model)" } ?? "LG",
+                          error: message)
         }
     }
 }

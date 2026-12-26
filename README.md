@@ -50,3 +50,6 @@
 
 المكتبات: libssh2 وOpenSSL 1.1.1w (نسخة مبنية مسبقاً من DimaRU/Libssh2Prebuild).
 OpenSSL 1.1.1 لم يعد مدعوماً بتحديثات عامة؛ مقبول للاستخدام الشخصي داخل الشبكة المنزلية.
+
+Both database updates: run `supabase/update-files.sql` then `supabase/update-features.sql`.
+Telegram alerts need `telegram_token` and `telegram_chat` rows in `app_config`; the token is entered by the owner and never committed.

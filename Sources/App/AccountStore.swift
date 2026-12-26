@@ -14,6 +14,9 @@ final class AccountStore: ObservableObject {
     /// Accounts waiting for the owner
     @Published private(set) var requests = 0
     private var settling = false
+    /// The newest version the owner has published
+    @Published private(set) var release: Release?
+    private var queueKey: String { "queue:" + (UserDefaults.standard.string(forKey: "userId") ?? "") }
 
     /// Finished installs not yet taken off the balance (kept while offline)
     private var owedKey: String { "owed:" + (UserDefaults.standard.string(forKey: "userId") ?? "") }
@@ -39,6 +42,7 @@ final class AccountStore: ObservableObject {
     @discardableResult
     func refresh() async -> Bool {
         guard let token else { state = .signedOut; return false }
+        if let latest = try? await api.call("app_version", [:]).release { release = latest }
         do {
             try await settle()
             guard let user = try await api.call("app_me", ["p_token": token]).user else {
@@ -58,9 +62,24 @@ final class AccountStore: ObservableObject {
     }
 
     /// Called after every successful install.
-    func useFile() async {
-        UserDefaults.standard.set(UserDefaults.standard.integer(forKey: owedKey) + 1, forKey: owedKey)
+    func useFile(app: String, brand: String) async {
+        UserDefaults.standard.set(queue + [["app": app, "brand": brand]], forKey: queueKey)
         await refresh()
+    }
+
+    private var queue: [[String: String]] {
+        UserDefaults.standard.array(forKey: queueKey) as? [[String: String]] ?? []
+    }
+
+    private func take(_ token: String, _ details: [String: String]) async throws {
+        var arguments: [String: Any] = ["p_token": token]
+        for (key, value) in details { arguments["p_" + key] = value }
+        do {
+            _ = try await api.call("app_use_file", arguments)
+        } catch let error as AccountError where error.code == "server 404" {
+            // the database has not had update-features.sql yet
+            _ = try await api.call("app_use_file", ["p_token": token])
+        }
     }
 
     private func settle() async throws {
@@ -68,8 +87,12 @@ final class AccountStore: ObservableObject {
         settling = true
         defer { settling = false }
         while UserDefaults.standard.integer(forKey: owedKey) > 0 {
-            _ = try await api.call("app_use_file", ["p_token": token])
+            try await take(token, [:])
             UserDefaults.standard.set(UserDefaults.standard.integer(forKey: owedKey) - 1, forKey: owedKey)
+        }
+        while let next = queue.first {
+            try await take(token, next)
+            UserDefaults.standard.set(Array(queue.dropFirst()), forKey: queueKey)
         }
     }
 

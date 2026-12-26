@@ -172,7 +172,10 @@ struct SamsungInstallView: View {
                     Button(ready ? "تجديد الشهادة" : "تسجيل دخول سامسونج") { signingIn = true }
                         .disabled(job.isRunning)
                 }
-                if let certificateError { Text(certificateError).foregroundStyle(.red) }
+                if let certificateError {
+                    Text(certificateError).foregroundStyle(.red)
+                    SupportButton(tv: "Samsung \(tv.model)", error: certificateError)
+                }
             }
             Section("2. الملف") {
                 if let file { Label(file.lastPathComponent, systemImage: "shippingbox") }

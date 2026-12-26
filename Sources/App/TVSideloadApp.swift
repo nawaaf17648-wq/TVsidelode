@@ -17,7 +17,8 @@ struct TVSideloadApp: App {
                 .onAppear {
                     job.onSuccess = { tv, app in
                         installed.add(app, tv: tv)
-                        Task { await account.useFile() }
+                        let brand = samsung.tvs.contains { $0.id == tv } ? "Samsung" : "LG"
+                        Task { await account.useFile(app: app.name, brand: brand) }
                     }
                 }
                 .tint(Theme.purple)

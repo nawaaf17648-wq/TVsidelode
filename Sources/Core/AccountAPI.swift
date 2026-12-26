@@ -15,7 +15,23 @@ struct AccountUser: Codable, Identifiable, Equatable {
     var allowed: Bool { status == .owner || status == .active }
 }
 
+struct Release: Decodable, Equatable {
+    var ios: String?
+    var iosUrl: String?
+}
+
+struct InstallEntry: Decodable, Identifiable {
+    var id: Int
+    var username: String
+    var app: String?
+    var brand: String?
+    var at: Int
+    var filesLeft: Int?
+}
+
 struct AccountReply: Decodable {
+    var release: Release?
+    var log: [InstallEntry]?
     var error: String?
     var token: String?
     var user: AccountUser?
