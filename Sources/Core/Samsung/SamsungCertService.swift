@@ -8,7 +8,23 @@ struct SamsungCertService {
     static let authorCAName = "vd_tizen_dev_author_ca.cer"
     static let distributorCAName = "vd_tizen_dev_public2.crt"
     private static let base = "https://svdca.samsungqbe.com/apis"
-    private static let extensionURL = "https://download.tizen.org/sdk/extensions/tizen-certificate-extension_2.0.70.zip"
+    private static let extensionInfoURL = "https://download.tizen.org/sdk/tizenstudio/official/extension_info.xml"
+    private static let fallbackExtensionURL = "https://download.tizen.org/sdk/extensions/tizen-certificate-extension_2.0.75.zip"
+
+    /// The extension Samsung publishes now. Its authorities change, so the version is not fixed here.
+    private static func currentExtensionURL() async -> URL {
+        let fallback = URL(string: fallbackExtensionURL)!
+        guard let data = try? await fetch(URLRequest(url: URL(string: extensionInfoURL)!)) else { return fallback }
+        for block in String(decoding: data, as: UTF8.self).components(separatedBy: "</extension>")
+        where block.contains("Samsung Certificate Extension") {
+            guard let open = block.range(of: "<repository>"),
+                  let close = block.range(of: "</repository>", range: open.upperBound..<block.endIndex),
+                  let url = URL(string: block[open.upperBound..<close.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)),
+                  url.scheme == "https", url.host == "download.tizen.org" else { continue }
+            return url
+        }
+        return fallback
+    }
 
     var token: String
     var userID: String
@@ -26,7 +42,7 @@ struct SamsungCertService {
 
     /// The public intermediate certificates, from Samsung's certificate extension (zip in zip in jar).
     static func downloadCAs() async throws -> (author: String, distributor: String) {
-        let outer = try await fetch(URLRequest(url: URL(string: extensionURL)!))
+        let outer = try await fetch(URLRequest(url: await currentExtensionURL()))
         let failed = SamsungError("تعذّر استخراج شهادات سامسونج.")
         guard let middle = try Zip.read(outer, where: { $0.hasSuffix(".zip") }).first else { throw failed }
         var found: [String: Data] = [:]

@@ -214,16 +214,22 @@ struct SamsungInstallView: View {
     }
 
     private func install() {
-        guard let file, let identity = store.identity else { return }
+        guard let file else { return }
         verifying = true
         let host = tv.host
         Task {
             if await account.refresh() {
-                job.run(targetID: tv.id) { phase, isCancelled in
-                    let package = try Data(contentsOf: file)
-                    try SamsungInstaller(host: host).install(
-                        package: package, signer: try identity.signer(), profile: identity.profile,
-                        phase: phase, isCancelled: isCancelled)
+                do {
+                    certificateError = nil
+                    let identity = try await store.repairedIdentity()
+                    job.run(targetID: tv.id) { phase, isCancelled in
+                        let package = try Data(contentsOf: file)
+                        try SamsungInstaller(host: host).install(
+                            package: package, signer: try identity.signer(), profile: identity.profile,
+                            phase: phase, isCancelled: isCancelled)
+                    }
+                } catch {
+                    certificateError = error.localizedDescription
                 }
             }
             verifying = false

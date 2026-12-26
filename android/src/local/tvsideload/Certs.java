@@ -4,6 +4,7 @@ import org.json.*;
 import java.io.*;
 import java.net.*;
 import java.security.*;
+import java.security.cert.CertificateFactory;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.util.*;
 import java.util.zip.*;
@@ -11,7 +12,8 @@ import java.util.zip.*;
 /** Samsung's certificate service, the same one Tizen Studio's Certificate Manager uses. */
 final class Certs {
     private static final String BASE = "https://svdca.samsungqbe.com/apis/";
-    private static final String EXTENSION = "https://download.tizen.org/sdk/extensions/tizen-certificate-extension_2.0.70.zip";
+    private static final String EXTENSION_INFO = "https://download.tizen.org/sdk/tizenstudio/official/extension_info.xml";
+    private static final String FALLBACK_EXTENSION = "https://download.tizen.org/sdk/extensions/tizen-certificate-extension_2.0.75.zip";
     private static final String AUTHOR_CA = "vd_tizen_dev_author_ca.cer";
     private static final String DISTRIBUTOR_CA = "vd_tizen_dev_public2.crt";
     static final int PORT = 4794;
@@ -128,9 +130,60 @@ final class Certs {
         return found;
     }
 
+    /** The extension Samsung publishes now. Its authorities change, so the version is not fixed here. */
+    private static String currentExtension() {
+        try {
+            String info = new String(Net.http(EXTENSION_INFO, null, null, null, 30000), "UTF-8");
+            for (String block : info.split("</extension>")) {
+                if (!block.contains("Samsung Certificate Extension")) continue;
+                int open = block.indexOf("<repository>"), close = block.indexOf("</repository>");
+                if (open < 0 || close < open) continue;
+                String url = block.substring(open + 12, close).trim();
+                if (url.startsWith("https://download.tizen.org/")) return url;
+            }
+        } catch (Exception ignored) { }
+        return FALLBACK_EXTENSION;
+    }
+
+    /** Whether the leaf really was signed by the authority. A mismatch is the TV's "Invalid certificate chain". */
+    static boolean signedBy(String leaf, String authority) {
+        try {
+            CertificateFactory factory = CertificateFactory.getInstance("X.509");
+            java.security.cert.Certificate child = factory.generateCertificate(
+                    new ByteArrayInputStream(android.util.Base64.decode(leaf, android.util.Base64.DEFAULT)));
+            java.security.cert.Certificate parent = factory.generateCertificate(
+                    new ByteArrayInputStream(android.util.Base64.decode(authority, android.util.Base64.DEFAULT)));
+            child.verify(parent.getPublicKey());
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** The leaf followed by the authority that signed it: the newest one, or else the saved one. */
+    private static JSONArray matched(String leaf, String latest, String saved) throws Exception {
+        if (signedBy(leaf, latest)) return new JSONArray().put(leaf).put(latest);
+        if (saved != null && signedBy(leaf, saved)) return new JSONArray().put(leaf).put(saved);
+        throw new Fail("شهادة سامسونج لا تطابق الشهادة الوسيطة. أرسل هذه الرسالة للمطوّر.");
+    }
+
+    /**
+     * Certificates saved by older versions can carry an outdated authority. It is replaced here,
+     * keeping the same keys, so no new sign-in is needed. Returns true if anything changed.
+     */
+    static boolean repair(JSONObject identity) throws Exception {
+        JSONArray author = identity.getJSONArray("authorChain"), distributor = identity.getJSONArray("distributorChain");
+        if (signedBy(author.getString(0), author.getString(1))
+                && signedBy(distributor.getString(0), distributor.getString(1))) return false;
+        String[] cas = downloadCAs();
+        identity.put("authorChain", matched(author.getString(0), cas[0], author.getString(1)));
+        identity.put("distributorChain", matched(distributor.getString(0), cas[1], distributor.getString(1)));
+        return true;
+    }
+
     /** The public intermediate certificates (zip in zip in jar). Returns {author, distributor}. */
     private static String[] downloadCAs() throws Exception {
-        byte[] outer = Net.http(EXTENSION, null, null, null, 60000);
+        byte[] outer = Net.http(currentExtension(), null, null, null, 60000);
         String author = null, distributor = null;
         for (byte[] middle : unzip(outer, ".zip").values()) {
             for (byte[] jar : unzip(middle, ".jar").values()) {
@@ -195,7 +248,8 @@ final class Certs {
         TreeSet<String> all = new TreeSet<>(duids);
         if (previous != null) {
             result.put("authorKey", previous.getString("authorKey"));
-            result.put("authorChain", previous.getJSONArray("authorChain"));
+            JSONArray chain = previous.getJSONArray("authorChain");
+            result.put("authorChain", matched(chain.getString(0), cas[0], chain.getString(1)));
             JSONArray old = previous.getJSONArray("duids");
             for (int i = 0; i < old.length(); i++) all.add(old.getString(i));
         } else {
@@ -203,7 +257,7 @@ final class Certs {
             String certificate = certificate(post("v3/authors", signIn,
                     csr("TVSideload", null, new ArrayList<String>(), author), false));
             result.put("authorKey", encode(author.getPrivate().getEncoded()));
-            result.put("authorChain", new JSONArray().put(certificate).put(cas[0]));
+            result.put("authorChain", matched(certificate, cas[0], null));
         }
         List<String> uris = new ArrayList<>();
         uris.add("URN:tizen:packageid=");
@@ -213,7 +267,7 @@ final class Certs {
         byte[] profile = post("v1/distributors", signIn, request, true);
         String certificate = certificate(post("v3/distributors", signIn, request, true));
         result.put("distributorKey", encode(distributor.getPrivate().getEncoded()));
-        result.put("distributorChain", new JSONArray().put(certificate).put(cas[1]));
+        result.put("distributorChain", matched(certificate, cas[1], null));
         result.put("profile", encode(profile));
         result.put("duids", new JSONArray(all));
         return result;

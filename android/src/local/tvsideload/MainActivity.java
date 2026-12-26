@@ -793,6 +793,7 @@ public class MainActivity extends Activity {
                 if (!Account.allowed(current)) return current;
                 if (samsung) {
                     JSONObject saved = identity();
+                    if (Certs.repair(saved)) prefs.edit().putString("identity", saved.toString()).commit();
                     Tizen.install(tv.getString("host"), file, Certs.identity(saved, "author"), Certs.identity(saved, "distributor"),
                             android.util.Base64.decode(saved.getString("profile"), android.util.Base64.DEFAULT), progress);
                 } else {

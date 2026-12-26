@@ -107,11 +107,11 @@ final class SamsungStore: ObservableObject {
         let authorChain: [String]
         if let identity {
             authorKey = try RSAKey(data: identity.authorKey)
-            authorChain = identity.authorChain
+            authorChain = try Self.matched(identity.authorChain, with: cas.author)
         } else {
             authorKey = try RSAKey.generate()
             let csr = try CSR.pem(commonName: "TVSideload", key: authorKey)
-            authorChain = [try await service.authorCertificate(csr: csr), cas.author]
+            authorChain = try Self.matched([try await service.authorCertificate(csr: csr)], with: cas.author)
         }
 
         let distributorKey = try RSAKey.generate()
@@ -123,8 +123,32 @@ final class SamsungStore: ObservableObject {
 
         let new = SigningIdentity(authorKey: authorKey.data, authorChain: authorChain,
                                   distributorKey: distributorKey.data,
-                                  distributorChain: [issued.certificate, cas.distributor],
+                                  distributorChain: try Self.matched([issued.certificate], with: cas.distributor),
                                   profile: issued.profile, duids: duids)
+        try save(new)
+    }
+
+    /// Certificates saved by older versions can carry an outdated authority. It is replaced here,
+    /// keeping the same keys, so no new sign-in is needed.
+    func repairedIdentity() async throws -> SigningIdentity {
+        guard var current = identity else { throw SamsungError("جهّز الشهادة أولاً.") }
+        if CertChain.matches(current.authorChain), CertChain.matches(current.distributorChain) { return current }
+        let cas = try await SamsungCertService.downloadCAs()
+        current.authorChain = try Self.matched(current.authorChain, with: cas.author)
+        current.distributorChain = try Self.matched(current.distributorChain, with: cas.distributor)
+        try save(current)
+        return current
+    }
+
+    /// The leaf followed by the authority that signed it: the newest one, or else the saved one.
+    private static func matched(_ chain: [String], with latest: String) throws -> [String] {
+        let new = [chain[0], latest]
+        if CertChain.matches(new) { return new }
+        if CertChain.matches(chain) { return chain }
+        throw SamsungError("شهادة سامسونج لا تطابق الشهادة الوسيطة. أرسل هذه الرسالة للمطوّر.")
+    }
+
+    private func save(_ new: SigningIdentity) throws {
         SecItemDelete(query as CFDictionary)
         var item = query
         item[kSecValueData as String] = try JSONEncoder().encode(new)
