@@ -1,4 +1,5 @@
 -- TV Sideload: accounts and subscriptions. Safe to run more than once.
+-- Run update-files.sql after this file (running this one again brings back the old month packages).
 create extension if not exists pgcrypto with schema extensions;
 
 create table if not exists public.app_users (

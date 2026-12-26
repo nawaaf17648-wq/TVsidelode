@@ -1,5 +1,7 @@
 package local.tvsideload;
 
+import local.tvsideload.app.R;
+
 import android.app.*;
 import android.content.*;
 import android.database.Cursor;
@@ -34,7 +36,11 @@ public class MainActivity extends Activity {
     private int statusColor = Color.WHITE;
     private TextView statusView;
     private ServerSocket callback;
-    private boolean visible;
+    private boolean visible, waiting, justInstalled;
+    private int requests;
+
+    private static final String APP = "LG & samsung installer";
+    private static final String TELEGRAM = "Telegram : @n_ALruqi1";
 
     /** Work off the main thread; the result comes back on it. */
     private abstract class Work<T> implements Runnable {
@@ -134,7 +140,7 @@ public class MainActivity extends Activity {
 
     private void tabs() {
         LinearLayout row = new LinearLayout(this);
-        String[] names = {"LG", "Samsung", "الحساب"};
+        String[] names = {"LG", "Samsung", requests > 0 ? "الحساب (" + requests + ")" : "الحساب"};
         for (int i = 0; i < names.length; i++) {
             final int index = i;
             TextView t = new TextView(this);
@@ -177,20 +183,59 @@ public class MainActivity extends Activity {
             Ui.center(page, "جارٍ التحقق…", 18, Ui.GREY);
         }
         new Work<JSONObject>() {
+            int count;
             JSONObject work() throws Exception {
-                return Account.call("app_me", Account.args("p_token", token())).getJSONObject("user");
+                settle();
+                JSONObject result = Account.call("app_me", Account.args("p_token", token())).getJSONObject("user");
+                if (result.optBoolean("is_owner")) count = waitingUsers();
+                return result;
             }
-            void done(JSONObject result) { apply(result, first); }
+            void done(JSONObject result) {
+                boolean changed = count != requests;
+                if (count > requests) Toast.makeText(MainActivity.this, "فيه " + count + " حساب ينتظر التفعيل", Toast.LENGTH_LONG).show();
+                requests = count;
+                apply(result, first || (changed && back == null && openTv == null));
+            }
             void failed(Exception e) { accountFailed(e); }
         }.run();
+    }
+
+    private int waitingUsers() {
+        try {
+            JSONArray users = Account.call("app_admin_list", Account.args("p_token", token())).getJSONArray("users");
+            int count = 0;
+            for (int i = 0; i < users.length(); i++) {
+                String state = users.getJSONObject(i).optString("status");
+                if (state.equals("pending") || state.equals("expired")) count++;
+            }
+            return count;
+        } catch (Exception e) {
+            return requests;
+        }
+    }
+
+    /** Takes the files for finished installs off the balance, also ones made while offline. */
+    private synchronized void settle() throws Exception {
+        String key = "owed:" + prefs.getString("userId", "");
+        while (prefs.getInt(key, 0) > 0 && token() != null) {
+            Account.call("app_use_file", Account.args("p_token", token()));
+            prefs.edit().putInt(key, prefs.getInt(key, 0) - 1).commit();
+        }
     }
 
     /** Shows the locked screen or the app, depending on the subscription. */
     private void apply(JSONObject result, boolean redraw) {
         boolean wasAllowed = user != null && Account.allowed(user);
         user = result;
-        if (!Account.allowed(user)) lockedScreen();
-        else if (redraw || !wasAllowed) home();
+        prefs.edit().putString("userId", user.optString("id")).apply();
+        if (!Account.allowed(user)) {
+            if (waiting) waitingScreen();
+            else lockedScreen();
+        } else if (redraw || !wasAllowed) {
+            waiting = false;
+            justInstalled = false;
+            home();
+        }
     }
 
     private void accountFailed(Exception e) {
@@ -210,7 +255,8 @@ public class MainActivity extends Activity {
 
     private void loginScreen(final boolean registering) {
         newPage(null, null);
-        Ui.center(page, "TV Sideload", 30, Color.WHITE);
+        logo();
+        Ui.center(page, APP, 24, Color.WHITE);
         Ui.center(page, registering ? "إنشاء حساب جديد" : "تسجيل الدخول", 17, Ui.GREY);
         final EditText name = Ui.field(page, "اسم المستخدم (بالإنجليزي)", "", InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         final EditText password = Ui.field(page, "كلمة المرور", "", InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -241,31 +287,88 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void logo() {
+        ImageView image = new ImageView(this);
+        image.setImageResource(R.drawable.icon);
+        page.addView(image, new LinearLayout.LayoutParams(-1, Ui.dp(this, 96)));
+    }
+
+    private void open(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (ActivityNotFoundException e) {
+            alert(url);
+        }
+    }
+
+    private void telegram(LinearLayout parent) {
+        TextView t = Ui.link(parent, TELEGRAM, new Runnable() {
+            public void run() { open("https://t.me/n_ALruqi1"); }
+        });
+        t.setTextDirection(View.TEXT_DIRECTION_LTR);
+        t.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+    }
+
     private void lockedScreen() {
         newPage(null, null);
+        logo();
         String state = user.optString("status");
-        if (state.equals("pending")) {
-            Ui.center(page, "تم إرسال طلبك للمالك", 24, Color.WHITE);
-            Ui.center(page, "انتظر حتى يفعّل اشتراكك يا " + user.optString("username") + ".", 16, Ui.GREY);
-        } else if (state.equals("expired")) {
-            Ui.center(page, "انتهى اشتراكك", 24, Color.WHITE);
-            Ui.center(page, "تواصل مع المالك لتجديد الاشتراك.", 16, Ui.GREY);
-        } else {
+        if (state.equals("blocked")) {
             Ui.center(page, "الحساب موقوف", 24, Color.WHITE);
             Ui.center(page, "تواصل مع المالك.", 16, Ui.GREY);
+            telegram(page);
+        } else {
+            if (justInstalled) Ui.center(page, "✓ تم التثبيت بنجاح", 18, Ui.GREEN);
+            Ui.center(page, "مرحبًا بك", 28, Color.WHITE);
+            if (state.equals("expired")) Ui.center(page, "انتهت ملفاتك، جدد اشتراكك.", 16, Ui.ORANGE);
+            LinearLayout prices = Ui.card(page);
+            Ui.center(prices, "أسعار الباقات :", 18, Ui.CYAN);
+            Ui.center(prices, "5 ملفات / 10﷼", 20, Color.WHITE);
+            Ui.center(prices, "10 ملفات / 15﷼", 20, Color.WHITE);
+            Ui.big(page, "دفعت؟ اضغط هنا عشان تنتظر تفعيلك أول بأول ✅", new Runnable() {
+                public void run() { paid(); }
+            });
+            Ui.center(page, "للاشتراك والدفع يرجى التواصل مع", 16, Ui.GREY);
+            telegram(page);
         }
-        Ui.big(page, "تحديث", new Runnable() {
-            public void run() { refresh(true); }
-        });
         Ui.link(page, "تسجيل الخروج", new Runnable() {
             public void run() { signOut(); }
         });
+    }
+
+    private void paid() {
+        waiting = true;
+        waitingScreen();
+        new Work<Object>() {
+            Object work() throws Exception { return Account.call("app_request", Account.args("p_token", token())); }
+            void done(Object result) { }
+        }.run();
+    }
+
+    private void waitingScreen() {
+        newPage(null, new Runnable() {
+            public void run() {
+                waiting = false;
+                lockedScreen();
+            }
+        });
+        logo();
+        Ui.center(page, "بانتظار التفعيل ⏳", 24, Color.WHITE);
+        Ui.center(page, "اسم حسابك: " + user.optString("username"), 18, Ui.CYAN);
+        Ui.center(page, "أول ما يفعّلك المالك يفتح التطبيق.", 15, Ui.GREY);
+        Ui.center(page, "آخر تحديث: " + DateFormat.getTimeInstance().format(new Date()), 13, Ui.GREY);
+        Ui.big(page, "تحديث", new Runnable() {
+            public void run() { refresh(true); }
+        });
+        telegram(page);
     }
 
     private void signOut() {
         final String old = token();
         prefs.edit().remove("token").apply();
         user = null;
+        waiting = justInstalled = false;
+        requests = 0;
         loginScreen(false);
         new Work<Object>() {
             Object work() throws Exception { return Account.call("app_logout", Account.args("p_token", old)); }
@@ -275,14 +378,15 @@ public class MainActivity extends Activity {
     }
 
     private static String subscription(JSONObject u) {
-        String date = u.isNull("expires_at") ? "" : DateFormat.getDateInstance().format(new Date(u.optLong("expires_at") * 1000));
+        String text;
         switch (u.optString("status")) {
             case "owner": return "المالك";
-            case "active": return "مشترك حتى " + date;
-            case "pending": return "طلب جديد";
-            case "expired": return "انتهى الاشتراك";
+            case "active": text = "باقي " + u.optInt("files_left") + " ملفات"; break;
+            case "pending": text = "طلب جديد"; break;
+            case "expired": text = "انتهت ملفاته"; break;
             default: return "موقوف";
         }
+        return u.optBoolean("requested") ? text + " • يقول إنه دفع" : text;
     }
 
     private static int colorOf(JSONObject u) {
@@ -294,13 +398,15 @@ public class MainActivity extends Activity {
         LinearLayout card = Ui.card(page);
         Ui.text(card, user.optString("username"), 20, Color.WHITE);
         Ui.text(card, subscription(user), 15, colorOf(user));
-        if (user.optBoolean("is_owner")) Ui.big(page, "لوحة المالك", new Runnable() {
+        if (user.optBoolean("is_owner")) Ui.big(page, requests > 0 ? "لوحة المالك (" + requests + " ينتظر)" : "لوحة المالك", new Runnable() {
             public void run() { owner(); }
         });
         Ui.link(page, "تسجيل الخروج", new Runnable() {
             public void run() { signOut(); }
         });
-        Ui.text(page, "الإصدار 1.0", 12, Ui.GREY);
+        Ui.text(page, "تطوير :", 14, Ui.GREY);
+        telegram(page);
+        Ui.text(page, "الإصدار 1.1", 12, Ui.GREY);
     }
 
     private void owner() {
@@ -332,16 +438,16 @@ public class MainActivity extends Activity {
     private void userMenu(final JSONObject u) {
         final boolean blocked = u.optString("status").equals("blocked");
         final boolean active = u.optString("status").equals("active");
-        final List<String> labels = new ArrayList<>(Arrays.asList("إضافة شهر", "إضافة 3 أشهر", "إضافة سنة",
+        final List<String> labels = new ArrayList<>(Arrays.asList("إضافة 5 ملفات", "إضافة 10 ملفات", "إضافة 15 ملف", "إضافة 20 ملف",
                 blocked ? "إلغاء الإيقاف" : "إيقاف", "تغيير كلمة المرور", "حذف الحساب"));
         if (active) labels.add("إنهاء الاشتراك");
         new AlertDialog.Builder(this).setTitle(u.optString("username"))
                 .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int which) {
-                        if (which < 3) act(u, "grant", "p_months", new int[]{1, 3, 12}[which]);
-                        else if (which == 3) act(u, blocked ? "unblock" : "block", null, null);
-                        else if (which == 4) askPassword(u);
-                        else if (which == 5) confirmDelete(u);
+                        if (which < 4) act(u, "grant", "p_files", (which + 1) * 5);
+                        else if (which == 4) act(u, blocked ? "unblock" : "block", null, null);
+                        else if (which == 5) askPassword(u);
+                        else if (which == 6) confirmDelete(u);
                         else act(u, "revoke", null, null);
                     }
                 }).show();
@@ -440,12 +546,31 @@ public class MainActivity extends Activity {
         LinearLayout steps = Ui.card(page);
         final String phone = Net.wifiAddress() == null ? "غير معروف" : Net.wifiAddress();
         if (samsung) {
-            Ui.text(steps, "على التلفاز: Apps ← اكتب 12345 ← شغّل Developer mode", 15, Color.WHITE);
-            Ui.text(steps, "في Host PC IP اكتب رقم جوالك:", 15, Color.WHITE);
-            Ui.text(steps, phone, 24, Ui.CYAN).setTextIsSelectable(true);
-            Ui.text(steps, "ثم طوّل على زر التشغيل لين يطلع شعار سامسونج.", 15, Color.WHITE);
+            Ui.text(steps, "طريقة الإعداد (مرة واحدة)", 18, Ui.CYAN);
+            step(steps, "قبل ما تبدأ: خل الجوال والتلفاز على نفس الواي فاي.");
+            step(steps, "1- في ريموت التلفاز اضغط زر Home وافتح Apps (التطبيقات).");
+            step(steps, "2- وأنت داخل صفحة Apps اكتب 12345. إذا الريموت ما فيه أرقام اضغط زر 123 وتطلع لك على الشاشة.");
+            step(steps, "3- تطلع لك نافذة، خل Developer mode على On.");
+            step(steps, "4- في خانة Host PC IP اكتب رقم جوالك هذا:");
+            Ui.center(steps, phone, 26, Ui.CYAN).setTextIsSelectable(true);
+            step(steps, "5- اضغط OK.");
+            step(steps, "6- طوّل على زر التشغيل في الريموت لين يطفي التلفاز ويطلع شعار سامسونج. الإطفاء العادي ما يكفي.");
+            step(steps, "7- ارجع هنا، اضغط (البحث في الشبكة) واختر رقم تلفازك، ثم اضغط (ربط).");
+            step(steps, "8- افتح التلفاز من القائمة واضغط (تسجيل دخول سامسونج) بالإيميل وكلمة المرور (مو Google). ما عندك حساب؟ سوه من account.samsung.com");
+            step(steps, "9- اختر ملف WGT واضغط تثبيت ✅");
+            step(steps, "ملاحظة: تأكد إن وقت وتاريخ التلفاز صحيح.");
         } else {
-            Ui.text(steps, "افتح Developer Mode على التلفاز، وتأكد أنه ON، ثم فعّل Key Server.", 15, Color.WHITE);
+            Ui.text(steps, "طريقة الإعداد (مرة واحدة)", 18, Ui.CYAN);
+            step(steps, "1- في جوالك افتح الموقع، وروح عند الثلاث شرطات وسوي حساب جديد ( Sign in ) واحفظ المعلومات.");
+            Ui.link(steps, "https://webostv.developer.lge.com", new Runnable() {
+                public void run() { open("https://webostv.developer.lge.com"); }
+            });
+            step(steps, "2- في شاشتك افتح متجر التطبيقات وحمل تطبيق Developer mode.");
+            step(steps, "3- سجل بنفس المعلومات حقت الموقع اللي فوق.");
+            step(steps, "4- فعل أول خيار، بيطلب منك Restart للشاشة، وافق عليه.");
+            step(steps, "5- ثاني خيار شغله ثم طفيه ثم شغله.");
+            step(steps, "6- عبي المعلومات تحت: IP و Passphrase.");
+            step(steps, "خلصنا، سوي إقران ✅");
         }
         final EditText name = Ui.field(page, "الاسم", samsung ? "تلفاز سامسونج" : "تلفاز الصالة", 0);
         final EditText host = Ui.field(page, "عنوان IP للتلفاز", "", InputType.TYPE_TEXT_VARIATION_URI);
@@ -471,7 +596,7 @@ public class MainActivity extends Activity {
         final EditText passphrase = samsung ? null
                 : Ui.field(page, "رمز المرور (حساس لحالة الأحرف)", "", InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         final Button[] save = new Button[1];
-        save[0] = Ui.big(page, "ربط", new Runnable() {
+        save[0] = Ui.big(page, samsung ? "ربط" : "إقران", new Runnable() {
             public void run() {
                 final String address = host.getText().toString().trim();
                 final String code = passphrase == null ? "" : passphrase.getText().toString().trim();
@@ -506,12 +631,68 @@ public class MainActivity extends Activity {
                     }
                     void failed(Exception e) {
                         Ui.enable(save[0], true);
-                        save[0].setText("ربط");
+                        save[0].setText(samsung ? "ربط" : "إقران");
                         alert(message(e));
                     }
                 }.run();
             }
         });
+    }
+
+    private void step(LinearLayout parent, String text) {
+        Ui.text(parent, text, 15, Color.WHITE);
+    }
+
+    // MARK: installed apps
+
+    private JSONArray installed(boolean samsung, JSONObject tv) {
+        try {
+            return new JSONArray(prefs.getString("installed:" + samsung + ":" + tv.optString("host"), "[]"));
+        } catch (JSONException e) {
+            return new JSONArray();
+        }
+    }
+
+    private void remember(boolean samsung, JSONObject tv, Meta meta) throws JSONException {
+        JSONObject app = new JSONObject().put("id", meta.id).put("name", meta.name);
+        if (meta.icon != null) app.put("icon", android.util.Base64.encodeToString(meta.icon, android.util.Base64.NO_WRAP));
+        JSONArray old = installed(samsung, tv), list = new JSONArray().put(app);
+        for (int i = 0; i < old.length(); i++) {
+            if (!old.getJSONObject(i).optString("id").equals(meta.id)) list.put(old.getJSONObject(i));
+        }
+        prefs.edit().putString("installed:" + samsung + ":" + tv.optString("host"), list.toString()).apply();
+    }
+
+    private void installedList(boolean samsung, JSONObject tv) {
+        JSONArray list = installed(samsung, tv);
+        if (list.length() == 0) return;
+        Ui.text(page, "التطبيقات المثبتة", 18, Color.WHITE);
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject app = list.optJSONObject(i);
+            LinearLayout card = Ui.card(page);
+            card.setOrientation(LinearLayout.HORIZONTAL);
+            card.setGravity(Gravity.CENTER_VERTICAL);
+            ImageView image = new ImageView(this);
+            android.graphics.Bitmap bitmap = null;
+            if (app.has("icon")) {
+                byte[] data = android.util.Base64.decode(app.optString("icon"), android.util.Base64.DEFAULT);
+                android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
+                options.inJustDecodeBounds = true;
+                android.graphics.BitmapFactory.decodeByteArray(data, 0, data.length, options);
+                options.inSampleSize = Math.max(1, options.outWidth / 128);
+                options.inJustDecodeBounds = false;
+                bitmap = android.graphics.BitmapFactory.decodeByteArray(data, 0, data.length, options);
+            }
+            if (bitmap != null) image.setImageBitmap(bitmap);
+            else image.setImageResource(R.drawable.icon);
+            card.addView(image, new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48)));
+            TextView name = new TextView(this);
+            name.setText(app.optString("name"));
+            name.setTextSize(16);
+            name.setTextColor(Color.WHITE);
+            name.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
+            card.addView(name);
+        }
     }
 
     // MARK: install
@@ -563,6 +744,9 @@ public class MainActivity extends Activity {
                 startActivityForResult(intent, 1);
             }
         });
+        if (user != null && user.optString("status").equals("active")) {
+            Ui.center(page, "باقي لك " + user.optInt("files_left") + " ملفات", 14, Ui.CYAN);
+        }
         Button install = Ui.big(page, "تثبيت على " + tv.optString("name"), new Runnable() {
             public void run() { install(samsung, tv, file); }
         });
@@ -573,6 +757,7 @@ public class MainActivity extends Activity {
         if (installing) Ui.link(page, "إلغاء", new Runnable() {
             public void run() { cancel = true; }
         });
+        installedList(samsung, tv);
     }
 
     private void setStatus(String text, int color) {
@@ -600,9 +785,10 @@ public class MainActivity extends Activity {
             public boolean cancelled() { return cancel; }
         };
         new Work<JSONObject>() {
-            /** Returns the user when the subscription no longer allows installing. */
+            boolean installed;
             JSONObject work() throws Exception {
-                // the subscription is checked again with the server before every install
+                // the balance is checked again with the server before every install
+                settle();
                 JSONObject current = Account.call("app_me", Account.args("p_token", token())).getJSONObject("user");
                 if (!Account.allowed(current)) return current;
                 if (samsung) {
@@ -613,16 +799,30 @@ public class MainActivity extends Activity {
                     Lg.install(tv.getString("host"), tv.getString("pem"), tv.getString("pass"), tv.getString("hostKey"),
                             file, progress);
                 }
-                return null;
-            }
-            void done(JSONObject locked) {
-                finishInstall();
-                if (locked != null) {
-                    apply(locked, false);
-                    return;
+                installed = true;
+                remember(samsung, tv, Meta.read(file));
+                file.delete();
+                String key = "owed:" + current.optString("id");
+                prefs.edit().putInt(key, prefs.getInt(key, 0) + 1).commit();
+                try {
+                    settle();
+                    current = Account.call("app_me", Account.args("p_token", token())).getJSONObject("user");
+                } catch (Exception ignored) {
+                    // the file is taken off the balance the next time the server is reachable
                 }
-                setStatus("✓ تم التثبيت بنجاح", Ui.GREEN);
-                installScreen(samsung, tv);
+                return current;
+            }
+            void done(JSONObject current) {
+                finishInstall();
+                if (installed) {
+                    picked = null;
+                    justInstalled = true;
+                    setStatus("✓ تم التثبيت بنجاح", Ui.GREEN);
+                } else {
+                    setStatus("", Color.WHITE);
+                }
+                apply(current, false);
+                if (Account.allowed(current)) installScreen(samsung, tv);
             }
             void failed(Exception e) {
                 finishInstall();

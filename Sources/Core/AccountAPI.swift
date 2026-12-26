@@ -8,7 +8,8 @@ struct AccountUser: Codable, Identifiable, Equatable {
     var id: String
     var username: String
     var isOwner: Bool
-    var expiresAt: Double?
+    var filesLeft: Int?
+    var requested: Bool?
     var status: Status
 
     var allowed: Bool { status == .owner || status == .active }

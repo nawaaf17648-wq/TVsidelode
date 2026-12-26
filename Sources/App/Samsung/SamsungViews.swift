@@ -67,12 +67,23 @@ struct AddSamsungView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("على التلفاز (مرة واحدة)") {
-                    Text("1. افتح Apps")
-                    Text("2. اكتب 12345 بالريموت (أو أرقام الشاشة)")
-                    Text("3. شغّل Developer mode، وفي Host PC IP اكتب: \(phoneIP)")
-                        .textSelection(.enabled)
-                    Text("4. أطفئ التلفاز بالضغط المطول على زر التشغيل ثم شغّله")
+                Section("طريقة الإعداد (مرة واحدة)") {
+                    Group {
+                    Text("قبل ما تبدأ: خل الجوال والتلفاز على نفس الواي فاي.")
+                    Text("1- في ريموت التلفاز اضغط زر Home وافتح Apps (التطبيقات).")
+                    Text("2- وأنت داخل صفحة Apps اكتب 12345. إذا الريموت ما فيه أرقام اضغط زر 123 وتطلع لك على الشاشة.")
+                    Text("3- تطلع لك نافذة، خل Developer mode على On.")
+                    Text("4- في خانة Host PC IP اكتب رقم جوالك هذا:")
+                    Text(phoneIP).font(.title2.bold()).foregroundStyle(Theme.cyan).textSelection(.enabled)
+                    }
+                    Group {
+                    Text("5- اضغط OK.")
+                    Text("6- طوّل على زر التشغيل في الريموت لين يطفي التلفاز ويطلع شعار سامسونج. الإطفاء العادي ما يكفي.")
+                    Text("7- ارجع هنا، اضغط (البحث في الشبكة) واختر رقم تلفازك، ثم اضغط (ربط).")
+                    Text("8- افتح التلفاز من القائمة واضغط (تسجيل دخول سامسونج) بالإيميل وكلمة المرور (مو Google). ما عندك حساب؟ سوه من account.samsung.com")
+                    Text("9- اختر ملف WGT واضغط تثبيت ✅")
+                    Text("ملاحظة: تأكد إن وقت وتاريخ التلفاز صحيح.")
+                    }
                 }
                 Section("التلفاز") {
                     TextField("الاسم", text: $name)
@@ -166,10 +177,11 @@ struct SamsungInstallView: View {
             Section("2. الملف") {
                 if let file { Label(file.lastPathComponent, systemImage: "shippingbox") }
                 Button("اختيار ملف WGT") { picking = true }.disabled(job.isRunning)
-                Text("أو من تطبيق الملفات: اضغط مطولاً على الملف ← مشاركة ← TV Sideload")
+                Text("أو من تطبيق الملفات: اضغط مطولاً على الملف ← مشاركة ← LG & samsung installer")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Section {
+                BalanceText()
                 Button(verifying ? "جارٍ التحقق…" : "تثبيت على \(tv.name)") { install() }
                     .buttonStyle(BigButtonStyle())
                     .listRowInsets(EdgeInsets())
@@ -178,6 +190,7 @@ struct SamsungInstallView: View {
             if job.targetID == tv.id || job.targetID == nil {
                 InstallStatusView()
             }
+            InstalledSection(tv: tv.id)
         }
         .navigationTitle(tv.name)
         .sheet(isPresented: $picking) {

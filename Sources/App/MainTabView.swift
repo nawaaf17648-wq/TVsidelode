@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct MainTabView: View {
+    @EnvironmentObject var account: AccountStore
+
     var body: some View {
         TabView {
             RootView()
@@ -10,6 +12,7 @@ struct MainTabView: View {
             NavigationStack {
                 List {
                     AccountSection()
+                    Section("تطوير :") { TelegramLink() }
                     Section {} footer: {
                         Text("الإصدار \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")")
                     }
@@ -17,6 +20,7 @@ struct MainTabView: View {
                 .navigationTitle("الحساب")
             }
             .tabItem { Label("الحساب", systemImage: "person.circle") }
+            .badge(account.requests)
         }
     }
 }

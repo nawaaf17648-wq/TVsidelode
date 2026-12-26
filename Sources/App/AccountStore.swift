@@ -11,6 +11,12 @@ final class AccountStore: ObservableObject {
     }
 
     @Published private(set) var state: State = .checking
+    /// Accounts waiting for the owner
+    @Published private(set) var requests = 0
+    private var settling = false
+
+    /// Finished installs not yet taken off the balance (kept while offline)
+    private var owedKey: String { "owed:" + (UserDefaults.standard.string(forKey: "userId") ?? "") }
     let api = AccountAPI()
     private(set) var token: String? = Keychain.read()
 
@@ -25,6 +31,7 @@ final class AccountStore: ObservableObject {
         guard let token = reply.token, let user = reply.user else { throw AccountError(code: "bad_reply") }
         self.token = token
         Keychain.save(token)
+        UserDefaults.standard.set(user.id, forKey: "userId")
         state = .signedIn(user)
     }
 
@@ -33,11 +40,14 @@ final class AccountStore: ObservableObject {
     func refresh() async -> Bool {
         guard let token else { state = .signedOut; return false }
         do {
+            try await settle()
             guard let user = try await api.call("app_me", ["p_token": token]).user else {
                 state = .offline
                 return false
             }
+            UserDefaults.standard.set(user.id, forKey: "userId")
             state = .signedIn(user)
+            if user.isOwner { await countRequests() }
             return user.allowed
         } catch let error as AccountError where error.code == "signed_out" {
             forget()
@@ -47,6 +57,32 @@ final class AccountStore: ObservableObject {
         return false
     }
 
+    /// Called after every successful install.
+    func useFile() async {
+        UserDefaults.standard.set(UserDefaults.standard.integer(forKey: owedKey) + 1, forKey: owedKey)
+        await refresh()
+    }
+
+    private func settle() async throws {
+        guard !settling, let token else { return }
+        settling = true
+        defer { settling = false }
+        while UserDefaults.standard.integer(forKey: owedKey) > 0 {
+            _ = try await api.call("app_use_file", ["p_token": token])
+            UserDefaults.standard.set(UserDefaults.standard.integer(forKey: owedKey) - 1, forKey: owedKey)
+        }
+    }
+
+    /// The "I have paid" button
+    func requestActivation() async {
+        if let token { _ = try? await api.call("app_request", ["p_token": token]) }
+    }
+
+    private func countRequests() async {
+        guard let token, let users = try? await api.call("app_admin_list", ["p_token": token]).users else { return }
+        requests = users.filter { $0.status == .pending || $0.status == .expired }.count
+    }
+
     func signOut() async {
         if let token { _ = try? await api.call("app_logout", ["p_token": token]) }
         forget()
@@ -54,6 +90,7 @@ final class AccountStore: ObservableObject {
 
     private func forget() {
         token = nil
+        requests = 0
         Keychain.save(nil)
         state = .signedOut
     }

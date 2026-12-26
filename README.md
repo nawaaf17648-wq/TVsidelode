@@ -1,4 +1,4 @@
-# TV Sideload — تثبيت IPK على LG وملفات WGT على Samsung من iPhone / iPad
+# LG & samsung installer — تثبيت IPK على LG وملفات WGT على Samsung من iPhone / iPad
 
 ## 1) بناء ملف IPA (بدون Mac)
 1. أنشئ مستودعاً في github.com وارفع **محتويات** هذا المجلد إلى فرع `main`.
@@ -39,6 +39,9 @@
 بروتوكول التثبيت وصيغة التوقيع مستفادان من مشروعي [tizen-toolbox](https://github.com/alfrededison/tizen-toolbox) و[tizen.js](https://github.com/reisxd/tizen.js) (GPL).
 
 **قسم Samsung لم يُختبر بعد**: لا على محاكي ولا على تلفاز حقيقي.
+
+## الباقات
+شغّل `supabase/setup.sql` ثم `supabase/update-files.sql` في Supabase. كل تثبيت ناجح يخصم ملفاً واحداً.
 
 ## ما تم اختباره وما لم يُختبر (قسم LG)
 - **اختُبر** على Linux مع خادم SSH وخدمة تثبيت مُحاكاة: الدخول بمفتاح مشفّر، النقل، نجاح التثبيت ورفضه،

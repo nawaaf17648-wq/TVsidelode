@@ -1,16 +1,15 @@
 import SwiftUI
 
 private func subscriptionText(_ user: AccountUser) -> String {
-    let date = user.expiresAt.map {
-        Date(timeIntervalSince1970: $0).formatted(date: .abbreviated, time: .omitted)
-    } ?? ""
+    let text: String
     switch user.status {
     case .owner: return "المالك"
-    case .active: return "مشترك حتى \(date)"
-    case .pending: return "طلب جديد"
-    case .expired: return "انتهى الاشتراك"
+    case .active: text = "باقي \(user.filesLeft ?? 0) ملفات"
+    case .pending: text = "طلب جديد"
+    case .expired: text = "انتهت ملفاته"
     case .blocked: return "موقوف"
     }
+    return user.requested == true ? text + " • يقول إنه دفع" : text
 }
 
 private func color(_ status: AccountUser.Status) -> Color {
@@ -72,9 +71,10 @@ struct OwnerView: View {
             }
             .confirmationDialog(selected?.username ?? "", isPresented: $choosing,
                                 titleVisibility: .visible, presenting: selected) { user in
-                Button("إضافة شهر") { act("grant", user, months: 1) }
-                Button("إضافة 3 أشهر") { act("grant", user, months: 3) }
-                Button("إضافة سنة") { act("grant", user, months: 12) }
+                Button("إضافة 5 ملفات") { act("grant", user, files: 5) }
+                Button("إضافة 10 ملفات") { act("grant", user, files: 10) }
+                Button("إضافة 15 ملف") { act("grant", user, files: 15) }
+                Button("إضافة 20 ملف") { act("grant", user, files: 20) }
                 if user.status == .active {
                     Button("إنهاء الاشتراك", role: .destructive) { act("revoke", user) }
                 }
@@ -110,10 +110,10 @@ struct OwnerView: View {
         }
     }
 
-    private func act(_ action: String, _ user: AccountUser, months: Int? = nil, password: String? = nil) {
+    private func act(_ action: String, _ user: AccountUser, files: Int? = nil, password: String? = nil) {
         guard let token = account.token else { return }
         var arguments: [String: Any] = ["p_token": token, "p_user": user.id, "p_action": action]
-        if let months { arguments["p_months"] = months }
+        if let files { arguments["p_files"] = files }
         if let password { arguments["p_password"] = password }
         Task {
             do {
@@ -141,7 +141,8 @@ struct AccountSection: View {
                     }
                 } icon: { Image(systemName: user.isOwner ? "crown.fill" : "person.circle") }
                 if user.isOwner {
-                    Button { managing = true } label: { Label("لوحة المالك", systemImage: "person.2.badge.gearshape") }
+                    Button { managing = true } label: { Label(account.requests > 0 ? "لوحة المالك (\(account.requests) ينتظر)" : "لوحة المالك",
+                                                             systemImage: "person.2.badge.gearshape") }
                         .sheet(isPresented: $managing) { OwnerView() }
                 }
                 Button("تسجيل الخروج", role: .destructive) { Task { await account.signOut() } }

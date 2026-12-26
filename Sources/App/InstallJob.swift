@@ -22,6 +22,7 @@ final class InstallJob: ObservableObject {
     /// The TV that the current state belongs to
     @Published private(set) var targetID: UUID?
     private var cancelFlag = CancelFlag()
+    var onSuccess: (@MainActor (UUID, AppMeta) -> Void)?
 
     var isRunning: Bool { if case .running = state { return true }; return false }
 
@@ -70,18 +71,26 @@ final class InstallJob: ObservableObject {
         targetID = id
         let flag = CancelFlag()
         cancelFlag = flag
+        let package = file
         state = .running(.connecting)
         UIApplication.shared.isIdleTimerDisabled = true
         let background = UIApplication.shared.beginBackgroundTask { flag.set() }
 
         DispatchQueue.global(qos: .userInitiated).async {
+            var meta: AppMeta?
             let result = Result {
                 try work({ phase in DispatchQueue.main.async { self.state = .running(phase) } },
                          { flag.isSet })
+                meta = package.map(AppMeta.read)
             }
             DispatchQueue.main.async {
                 switch result {
-                case .success: self.state = .success
+                case .success:
+                    self.state = .success
+                    // an installed file leaves the picker
+                    if let package { try? FileManager.default.removeItem(at: package) }
+                    self.file = nil
+                    if let meta { self.onSuccess?(id, meta) }
                 case .failure(let error): self.state = .failure(error.localizedDescription)
                 }
                 UIApplication.shared.isIdleTimerDisabled = false

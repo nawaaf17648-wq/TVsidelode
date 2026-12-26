@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="local.tvsideload.app" android:versionCode="1" android:versionName="1.0">
+    package="local.tvsideload.app" android:versionCode="2" android:versionName="1.1">
     <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="30" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <application android:label="TV Sideload" android:icon="@drawable/icon" android:theme="@style/App"
+    <application android:label="LG &amp; samsung installer" android:icon="@drawable/icon" android:theme="@style/App"
         android:supportsRtl="true" android:allowBackup="false" android:usesCleartextTraffic="true">
         <activity android:name="local.tvsideload.MainActivity" android:exported="true"
             android:launchMode="singleTask" android:windowSoftInputMode="adjustResize"

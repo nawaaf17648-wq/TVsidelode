@@ -59,8 +59,15 @@ struct AddTVView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("على التلفاز") {
-                    Text("افتح Developer Mode، وتأكد أنه ON، ثم فعّل Key Server.")
+                Section("طريقة الإعداد (مرة واحدة)") {
+                    Text("1- في جوالك افتح الموقع، وروح عند الثلاث شرطات وسوي حساب جديد ( Sign in ) واحفظ المعلومات.")
+                    Link("https://webostv.developer.lge.com", destination: URL(string: "https://webostv.developer.lge.com")!)
+                    Text("2- في شاشتك افتح متجر التطبيقات وحمل تطبيق Developer mode.")
+                    Text("3- سجل بنفس المعلومات حقت الموقع اللي فوق.")
+                    Text("4- فعل أول خيار، بيطلب منك Restart للشاشة، وافق عليه.")
+                    Text("5- ثاني خيار شغله ثم طفيه ثم شغله.")
+                    Text("6- عبي المعلومات تحت: IP و Passphrase.")
+                    Text("خلصنا، سوي إقران ✅")
                 }
                 Section("التلفاز") {
                     TextField("الاسم", text: $name)
@@ -139,10 +146,11 @@ struct InstallView: View {
                 }
                 Button("اختيار ملف IPK") { picking = true }
                     .disabled(job.isRunning)
-                Text("أو من تطبيق الملفات: اضغط مطولاً على الملف ← مشاركة ← TV Sideload")
+                Text("أو من تطبيق الملفات: اضغط مطولاً على الملف ← مشاركة ← LG & samsung installer")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Section {
+                BalanceText()
                 Button(verifying ? "جارٍ التحقق…" : "تثبيت على \(tv.name)") {
                     verifying = true
                     Task {
@@ -160,6 +168,7 @@ struct InstallView: View {
             if job.targetID == tv.id || job.targetID == nil {
                 InstallStatusView()
             }
+            InstalledSection(tv: tv.id)
         }
         .navigationTitle(tv.name)
         .sheet(isPresented: $picking) {

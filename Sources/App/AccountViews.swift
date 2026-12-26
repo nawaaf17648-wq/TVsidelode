@@ -53,12 +53,14 @@ private struct Screen<Content: View>: View {
 }
 
 private struct Message: View {
-    let icon: String
+    let icon: String?
     let title: String
     let text: String
     var body: some View {
         VStack(spacing: 12) {
-            Image(systemName: icon).font(.system(size: 56)).foregroundStyle(Theme.gradient)
+            if let icon {
+                Image(systemName: icon).font(.system(size: 56)).foregroundStyle(Theme.gradient)
+            }
             Text(title).font(.title2.bold())
             Text(text).multilineTextAlignment(.center).foregroundStyle(.secondary)
         }
@@ -75,7 +77,8 @@ struct LoginView: View {
 
     var body: some View {
         Screen {
-            Message(icon: "tv.badge.wifi", title: "TV Sideload",
+            Image("Logo").resizable().scaledToFit().frame(height: 96)
+            Message(icon: nil, title: "LG & samsung installer",
                     text: registering ? "إنشاء حساب جديد" : "تسجيل الدخول")
             Group {
                 TextField("اسم المستخدم (بالإنجليزي)", text: $username)
@@ -118,21 +121,56 @@ struct LoginView: View {
 struct LockedView: View {
     let user: AccountUser
     @EnvironmentObject var account: AccountStore
+    @EnvironmentObject var job: InstallJob
+    @State private var waiting = false
+    @State private var checked: Date?
 
     var body: some View {
         Screen {
-            switch user.status {
-            case .pending:
-                Message(icon: "hourglass", title: "تم إرسال طلبك للمالك",
-                        text: "انتظر حتى يفعّل اشتراكك يا \(user.username).")
-            case .expired:
-                Message(icon: "lock.fill", title: "انتهى اشتراكك",
-                        text: "تواصل مع المالك لتجديد الاشتراك.")
-            default:
+            Image("Logo").resizable().scaledToFit().frame(height: 96)
+            if user.status == .blocked {
                 Message(icon: "nosign", title: "الحساب موقوف", text: "تواصل مع المالك.")
-            }
-            Button("تحديث") { Task { await account.refresh() } }
+                TelegramLink()
+            } else if waiting {
+                Message(icon: "hourglass", title: "بانتظار التفعيل",
+                        text: "اسم حسابك: \(user.username)\nأول ما يفعّلك المالك يفتح التطبيق.")
+                if let checked {
+                    Text("آخر تحديث: \(checked.formatted(date: .omitted, time: .standard))")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                Button("تحديث") {
+                    Task {
+                        await account.refresh()
+                        checked = Date()
+                    }
+                }
                 .buttonStyle(BigButtonStyle())
+                TelegramLink()
+                Button("رجوع") { waiting = false }
+            } else {
+                if job.state == .success {
+                    Label("تم التثبيت بنجاح", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                }
+                Text("مرحبًا بك").font(.largeTitle.bold())
+                if user.status == .expired {
+                    Text("انتهت ملفاتك، جدد اشتراكك.").foregroundStyle(.orange)
+                }
+                VStack(spacing: 10) {
+                    Text("أسعار الباقات :").font(.headline).foregroundStyle(Theme.cyan)
+                    Text("5 ملفات / 10﷼").font(.title3)
+                    Text("10 ملفات / 15﷼").font(.title3)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(16)
+                .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+                Button("دفعت؟ اضغط هنا عشان تنتظر تفعيلك أول بأول ✅") {
+                    waiting = true
+                    Task { await account.requestActivation() }
+                }
+                .buttonStyle(BigButtonStyle())
+                Text("للاشتراك والدفع يرجى التواصل مع").foregroundStyle(.secondary)
+                TelegramLink()
+            }
             Button("تسجيل الخروج", role: .destructive) { Task { await account.signOut() } }
         }
     }
